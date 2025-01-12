@@ -21,6 +21,7 @@ class HabitTrackerApp:
         self.user_profile = UserProfile()
         self.data_file = "habit_tracker_data.json"
         self.habit_data = []  # Initialize as an empty list to prevent threading errors
+        self.categories = ["All", "Fitness", "Productivity", "Personal Growth"]
 
         # Initialize style for themes
         self.style = ttk.Style()
@@ -67,18 +68,27 @@ class HabitTrackerApp:
         self.habit_label = ttk.Label(self.habit_frame, text="Daily Habits", font=("Arial", 16))
         self.habit_label.pack(anchor="w")
 
+        # Add category filter dropdown
+        self.category_filter_var = tk.StringVar(value="All")
+        self.category_filter_menu = ttk.OptionMenu(
+            self.habit_frame, self.category_filter_var, "All", *self.categories, command=self.filter_habits
+        )
+        self.category_filter_menu.pack(anchor="e", padx=10, pady=5)
+
         self.habit_list = ttk.Treeview(
             self.habit_frame,
-            columns=("Habit", "Status", "EXP", "Streak", "Priority", "Reminder Time"),
+            columns=("Habit", "Category", "Status", "EXP", "Streak", "Priority", "Reminder Time"),
             show="headings"
         )
         self.habit_list.heading("Habit", text="Habit", command=lambda: self.sort_table("Habit", False))
+        self.habit_list.heading("Category", text="Category", command=lambda: self.sort_table("Category", False))
         self.habit_list.heading("Status", text="Status", command=lambda: self.sort_table("Status", False))
         self.habit_list.heading("EXP", text="EXP Value", command=lambda: self.sort_table("EXP", False))
         self.habit_list.heading("Streak", text="Streak", command=lambda: self.sort_table("Streak", False))
         self.habit_list.heading("Priority", text="Priority", command=lambda: self.sort_table("Priority", False))
         self.habit_list.heading("Reminder Time", text="Reminder Time", command=lambda: self.sort_table("Reminder Time", False))
         self.habit_list.column("Habit", width=200)
+        self.habit_list.column("Category", width=150)
         self.habit_list.column("Status", width=150)
         self.habit_list.column("EXP", width=100)
         self.habit_list.column("Streak", width=100)
@@ -165,11 +175,19 @@ class HabitTrackerApp:
         selected_item = self.habit_list.selection()
         if selected_item:
             current_values = self.habit_list.item(selected_item, "values")
-            if current_values[1] != "Completed":
-                new_streak = int(current_values[3]) + 1
+            if current_values[2] != "Completed":  # Check if not already completed
+                new_streak = int(current_values[4]) + 1
                 self.habit_list.item(
                     selected_item,
-                    values=(current_values[0], "Completed", current_values[2], new_streak, current_values[4], current_values[5]),
+                    values=(
+                        current_values[0],  # Habit
+                        current_values[1],  # Category
+                        "Completed",  # Status
+                        current_values[3],  # EXP
+                        new_streak,  # Streak
+                        current_values[5],  # Priority
+                        current_values[6],  # Reminder Time
+                    ),
                 )
 
                 habit_name = current_values[0]
@@ -181,23 +199,37 @@ class HabitTrackerApp:
                             habit["completion_dates"] = []
                         if today_date not in habit["completion_dates"]:
                             habit["completion_dates"].append(today_date)
-
-                        # Sort and calculate streaks
-                        habit["completion_dates"].sort()
-                        habit["current_streak"], habit["longest_streak"] = self.calculate_streaks(habit["completion_dates"])
+                        habit["streak"] = new_streak
 
                 self.save_data()
+
+    def remove_habit(self):
+        selected_item = self.habit_list.selection()
+        if selected_item:
+            habit_name = self.habit_list.item(selected_item, "values")[0]
+            self.habit_list.delete(selected_item)
+
+            # Remove habit from habit data
+            self.habit_data = [habit for habit in self.habit_data if habit["habit"] != habit_name]
+            self.save_data()
+        else:
+            messagebox.showinfo("No Selection", "Please select a habit to remove.")
 
     def add_habit(self):
         add_habit_window = tk.Toplevel(self.root)
         add_habit_window.title("Add Habit")
 
         # Center the add habit window
-        self.center_window(add_habit_window, 400, 320)
+        self.center_window(add_habit_window, 400, 340)
 
         tk.Label(add_habit_window, text="Habit Name:").pack(pady=5)
         habit_name_entry = ttk.Entry(add_habit_window)
         habit_name_entry.pack(pady=5)
+
+        tk.Label(add_habit_window, text="Category:").pack(pady=5)
+        category_var = tk.StringVar(value=self.categories[1])  # Default to first category
+        category_menu = ttk.OptionMenu(add_habit_window, category_var, self.categories[1], *self.categories[1:])
+        category_menu.pack(pady=5)
 
         tk.Label(add_habit_window, text="EXP Value:").pack(pady=5)
         exp_value_entry = ttk.Entry(add_habit_window)
@@ -214,39 +246,30 @@ class HabitTrackerApp:
 
         def save_habit():
             habit_name = habit_name_entry.get().strip()
-            try:
-                exp_value = int(exp_value_entry.get().strip())
-            except ValueError:
-                exp_value = 10
+            category = category_var.get()
+            exp_value = exp_value_entry.get().strip()
             reminder_time = reminder_time_entry.get().strip()
             priority = priority_var.get()
+
             if habit_name:
                 self.habit_list.insert(
                     "", tk.END,
-                    values=(habit_name, "Not Completed", exp_value, 0, priority, reminder_time)
+                    values=(habit_name, category, "Not Completed", exp_value, 0, priority, reminder_time)
                 )
                 self.habit_data.append({
                     "habit": habit_name,
+                    "category": category,
                     "status": "Not Completed",
                     "exp_value": exp_value,
                     "streak": 0,
-                    "completion_dates": [],
                     "priority": priority,
                     "reminder_time": reminder_time,
                 })
+                self.save_data()
             add_habit_window.destroy()
 
         save_button = ttk.Button(add_habit_window, text="Save", command=save_habit)
         save_button.pack(pady=20)
-
-    def remove_habit(self):
-        selected_item = self.habit_list.selection()
-        if selected_item:
-            habit_name = self.habit_list.item(selected_item, "values")[0]
-            self.habit_list.delete(selected_item)
-
-            # Remove habit from habit data
-            self.habit_data = [habit for habit in self.habit_data if habit["habit"] != habit_name]
 
     def show_analytics(self):
         habit_counts = {}
@@ -273,18 +296,6 @@ class HabitTrackerApp:
         plt.tight_layout()
         plt.show()
 
-    def check_reminders(self):
-        while True:
-            current_time = datetime.now().strftime("%H:%M")
-            for habit in self.habit_data:
-                reminder_time = habit.get("reminder_time", "")
-                if reminder_time == current_time and habit["status"] == "Not Completed":
-                    self.show_notification(habit["habit"])
-            time.sleep(60)
-
-    def show_notification(self, habit_name):
-        messagebox.showinfo("Reminder", f"Don't forget to complete your habit: {habit_name}!")
-
     def toggle_theme(self):
         current_theme = self.style.theme_use()
 
@@ -299,97 +310,57 @@ class HabitTrackerApp:
             self.style.configure("Treeview", background="#ffffff", fieldbackground="#ffffff", foreground="#000000")
             self.style.configure("TButton", background="#f0f0f0", foreground="#000000")
 
-        # Save theme preference
-        self.user_profile.theme = self.style.theme_use()
-        self.save_data()
+    def check_reminders(self):
+        while True:
+            current_time = datetime.now().strftime("%H:%M")
+            for habit in self.habit_data:
+                reminder_time = habit.get("reminder_time", "")
+                if reminder_time == current_time and habit.get("status") == "Not Completed":
+                    self.show_notification(habit["habit"])
+            time.sleep(60)
+
+    def show_notification(self, habit_name):
+        messagebox.showinfo("Reminder", f"Don't forget to complete your habit: {habit_name}!")
+
+    def filter_habits(self, selected_category):
+        self.habit_list.delete(*self.habit_list.get_children())
+        for habit in self.habit_data:
+            if selected_category == "All" or habit.get("category", "Uncategorized") == selected_category:
+                self.habit_list.insert(
+                    "", tk.END,
+                    values=(
+                        habit.get("habit", "Unnamed Habit"),
+                        habit.get("category", "Uncategorized"),
+                        habit.get("status", "Not Completed"),
+                        habit.get("exp_value", 0),
+                        habit.get("streak", 0),
+                        habit.get("priority", "Medium"),
+                        habit.get("reminder_time", "")
+                    )
+                )
 
     def load_data(self):
-        self.habit_data = []
         if os.path.exists(self.data_file):
             with open(self.data_file, "r") as file:
                 data = json.load(file)
+                self.habit_data = data.get("habits", [])
 
-                profile = data.get("profile", {})
-                self.user_profile.username = profile.get("username", "User")
-                self.user_profile.level = profile.get("level", 1)
-                self.user_profile.exp = profile.get("exp", 0)
-                self.user_profile.max_exp = profile.get("max_exp", 100)
-                self.user_profile.theme = profile.get("theme", "default")
+                # Ensure all habits have required fields
+                for habit in self.habit_data:
+                    habit.setdefault("category", "Uncategorized")
+                    habit.setdefault("status", "Not Completed")
+                    habit.setdefault("exp_value", 0)
+                    habit.setdefault("streak", 0)
+                    habit.setdefault("priority", "Medium")
+                    habit.setdefault("reminder_time", "")
 
-                self.username_label.config(text=f"Username: {self.user_profile.username}")
-                self.level_label.config(text=f"Level: {self.user_profile.level}")
-                self.exp_label.config(text=f"EXP: {self.user_profile.exp}/{self.user_profile.max_exp}")
-
-                self.habit_list.delete(*self.habit_list.get_children())
-                for habit in data.get("habits", []):
-                    self.habit_list.insert(
-                        "", tk.END,
-                        values=(
-                            habit["habit"], habit["status"], habit["exp_value"],
-                            habit.get("current_streak", 0), habit.get("priority", "Medium"),
-                            habit.get("reminder_time", "")
-                        )
-                    )
-                    self.habit_data.append(habit)
+        self.filter_habits(self.category_filter_var.get())
 
     def save_data(self):
-        data = {
-            "profile": {
-                "username": self.user_profile.username,
-                "level": self.user_profile.level,
-                "exp": self.user_profile.exp,
-                "max_exp": self.user_profile.max_exp,
-                "theme": self.style.theme_use(),
-            },
-            "habits": self.habit_data
-        }
-
         with open(self.data_file, "w") as file:
-            json.dump(data, file)
-
-    def calculate_streaks(self, dates):
-        from datetime import timedelta
-
-        current_streak = 1
-        longest_streak = 1
-
-        for i in range(1, len(dates)):
-            prev_date = datetime.strptime(dates[i - 1], "%Y-%m-%d")
-            current_date = datetime.strptime(dates[i], "%Y-%m-%d")
-
-            if current_date - prev_date == timedelta(days=1):
-                current_streak += 1
-                longest_streak = max(longest_streak, current_streak)
-            else:
-                current_streak = 1
-
-        return current_streak, longest_streak
-
-    def sort_table(self, col, reverse):
-        # Get data from the treeview
-        data = [(self.habit_list.set(child, col), child) for child in self.habit_list.get_children('')]
-
-        # Special sorting for Priority column
-        if col == "Priority":
-            priority_order = {"Low": 0, "Medium": 1, "High": 2}
-            data.sort(key=lambda x: priority_order.get(x[0], 0), reverse=reverse)
-        else:
-            # Sort for other columns (numeric or string)
-            data.sort(key=lambda x: x[0], reverse=reverse)
-
-        # Reorder the treeview
-        for index, (_, child) in enumerate(data):
-            self.habit_list.move(child, '', index)
-
-        # Reverse the sort order for next click
-        self.habit_list.heading(col, command=lambda: self.sort_table(col, not reverse))
-
-    def on_exit(self):
-        self.save_data()
-        self.root.destroy()
+            json.dump({"habits": self.habit_data}, file, indent=4)
 
     def center_window(self, window, width, height):
-        """Centers a window relative to the main application window."""
         x = self.root.winfo_x() + (self.root.winfo_width() // 2) - (width // 2)
         y = self.root.winfo_y() + (self.root.winfo_height() // 2) - (height // 2)
         window.geometry(f"{width}x{height}+{x}+{y}")
