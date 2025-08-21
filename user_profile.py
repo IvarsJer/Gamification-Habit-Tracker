@@ -11,3 +11,11 @@ class UserProfile:
 
     def update_avatar(self, new_avatar_path):
         self.avatar_path = new_avatar_path
+
+    def add_exp(self, amount):
+        """Add experience points and handle level-up if necessary."""
+        self.exp += amount
+        while self.exp >= self.max_exp:
+            self.exp -= self.max_exp
+            self.level += 1
+            self.max_exp += 50  # Increase max EXP for next level

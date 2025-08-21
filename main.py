@@ -95,6 +95,11 @@ class HabitTrackerApp:
         )
         self.complete_task_button.pack(side=tk.LEFT, padx=5)
 
+        self.redo_task_button = ttk.Button(
+            self.button_frame, text="Redo Task", command=self.redo_task
+        )
+        self.redo_task_button.pack(side=tk.LEFT, padx=5)
+
         self.add_habit_button = ttk.Button(
             self.button_frame, text="Add Habit", command=self.add_habit
         )
@@ -166,13 +171,8 @@ class HabitTrackerApp:
         if selected_item:
             current_values = self.habit_list.item(selected_item, "values")
             if current_values[1] != "Completed":
-                new_streak = int(current_values[3]) + 1
-                self.habit_list.item(
-                    selected_item,
-                    values=(current_values[0], "Completed", current_values[2], new_streak, current_values[4], current_values[5]),
-                )
-
                 habit_name = current_values[0]
+                exp_gain = int(current_values[2])  # Get EXP value
                 today_date = datetime.now().strftime("%Y-%m-%d")
 
                 for habit in self.habit_data:
@@ -184,9 +184,51 @@ class HabitTrackerApp:
 
                         # Sort and calculate streaks
                         habit["completion_dates"].sort()
-                        habit["current_streak"], habit["longest_streak"] = self.calculate_streaks(habit["completion_dates"])
+                        habit["current_streak"], habit["longest_streak"] = self.calculate_streaks(
+                            habit["completion_dates"])
 
+                        # ✅ Add EXP to the profile
+                        self.user_profile.exp += exp_gain
+
+                        # ✅ Check if level-up is needed
+                        if self.user_profile.exp >= self.user_profile.max_exp:
+                            self.user_profile.level += 1
+                            self.user_profile.exp -= self.user_profile.max_exp
+                            self.user_profile.max_exp += 50  # Increase max EXP for next level
+
+                # Update UI
+                self.exp_label.config(text=f"EXP: {self.user_profile.exp}/{self.user_profile.max_exp}")
+                self.level_label.config(text=f"Level: {self.user_profile.level}")
+
+                self.habit_list.item(
+                    selected_item,
+                    values=(habit_name, "Completed", current_values[2], int(current_values[3]) + 1, current_values[4],
+                            current_values[5]),
+                )
+
+                # Save data after updating
                 self.save_data()
+
+    def redo_task(self):
+        selected_item = self.habit_list.selection()
+        if selected_item:
+            current_values = self.habit_list.item(selected_item, "values")
+            habit_name = current_values[0]
+
+            for habit in self.habit_data:
+                if habit["habit"] == habit_name:
+                    # Change status back to "Not Completed"
+                    habit["status"] = "Not Completed"
+
+                    # Update UI
+                    self.habit_list.item(
+                        selected_item,
+                        values=(habit_name, "Not Completed", current_values[2], current_values[3], current_values[4],
+                                current_values[5])
+                    )
+
+            # Save data after updating
+            self.save_data()
 
     def add_habit(self):
         add_habit_window = tk.Toplevel(self.root)
